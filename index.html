@@ -1,0 +1,49 @@
+"""
+Generate synthetic price data so the analytics pipeline can be tested
+without network access. Not used in production -- main.py uses data_fetch.py.
+"""
+
+import numpy as np
+import pandas as pd
+
+from config import (
+    EQUITY_RISK, BOND_MARKET, CREDIT_PAIRS, COMMODITIES, SECTOR_ETFS,
+    MAG7, THEME_BASKETS, BENCHMARK, DOLLAR_FALLBACK,
+)
+
+
+def make_mock_price_df(n_days: int = 260, seed: int = 42) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    dates = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=n_days)
+    n_days = len(dates)
+
+    tickers = set()
+    tickers.update(EQUITY_RISK.keys())
+    tickers.update(BOND_MARKET.keys())
+    for num, den, _ in CREDIT_PAIRS.values():
+        tickers.add(num)
+        tickers.add(den)
+    tickers.update(DOLLAR_FALLBACK.keys())
+    tickers.update(COMMODITIES.keys())
+    tickers.update(SECTOR_ETFS.keys())
+    tickers.update(MAG7.keys())
+    for basket in THEME_BASKETS.values():
+        tickers.update(basket)
+    tickers.add(BENCHMARK)
+
+    data = {}
+    for ticker in sorted(tickers):
+        start_price = rng.uniform(20, 500)
+        # Slight upward drift + noise, with sector-specific tilts
+        drift = rng.uniform(0.0001, 0.0008)
+        if ticker in ("XLU", "XLP", "XLRE", "^VIX"):
+            drift = -abs(drift) * 0.5  # laggards
+        if ticker in ("XLK", "XLF", "XLI", "NVDA", "META", "MSFT"):
+            drift = abs(drift) * 1.5  # leaders
+
+        returns = rng.normal(loc=drift, scale=0.012, size=n_days)
+        prices = start_price * np.cumprod(1 + returns)
+        data[ticker] = prices
+
+    df = pd.DataFrame(data, index=dates)
+    return df

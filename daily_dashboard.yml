@@ -1,0 +1,126 @@
+"""
+Configuration for the Capital Flow & Market Regime Dashboard.
+Edit weights and ticker lists here -- nothing else should need editing
+for day-to-day tuning.
+"""
+
+# ---------------------------------------------------------------------------
+# TICKER UNIVERSE
+# ---------------------------------------------------------------------------
+
+EQUITY_RISK = {
+    "SPY": "Broad market",
+    "QQQ": "Growth appetite",
+    "IWM": "Risk appetite (small caps)",
+    "DIA": "Value appetite",
+    "^VIX": "Fear gauge",
+}
+
+BOND_MARKET = {
+    "TLT": "Long duration (20Y+)",
+    "IEF": "Intermediate duration (7-10Y)",
+    "SHY": "Cash proxy (1-3Y)",
+}
+
+CREDIT_PAIRS = {
+    # name: (numerator, denominator, "what rising means")
+    "HYG / TLT": ("HYG", "TLT", "Risk appetite"),
+    "HYG / LQD": ("HYG", "LQD", "Risk appetite"),
+    "JNK / IEF": ("JNK", "IEF", "Risk appetite"),
+}
+
+DOLLAR = {"DX-Y.NYB": "US Dollar Index (DXY)"}
+# Fallback if DX-Y.NYB is unreliable on yfinance: use "UUP" (Dollar Bullish ETF)
+DOLLAR_FALLBACK = {"UUP": "US Dollar Bullish ETF (DXY proxy)"}
+
+COMMODITIES = {
+    "DBC": "Broad commodities",
+    "GLD": "Gold",
+    "SLV": "Silver",
+    "USO": "Crude oil",
+    "COPX": "Copper miners",
+}
+
+GOLD_COPPER = {"gold": "GLD", "copper": "COPX"}
+
+SECTOR_ETFS = {
+    "XLK": "Technology",
+    "XLF": "Financials",
+    "XLI": "Industrials",
+    "XLE": "Energy",
+    "XLB": "Materials",
+    "XLV": "Healthcare",
+    "XLP": "Consumer Staples",
+    "XLU": "Utilities",
+    "XLRE": "Real Estate",
+    "XLC": "Communication Services",
+}
+
+MAG7 = {
+    "NVDA": "NVIDIA",
+    "MSFT": "Microsoft",
+    "AMZN": "Amazon",
+    "META": "Meta Platforms",
+    "GOOGL": "Alphabet",
+    "AAPL": "Apple",
+    "TSLA": "Tesla",
+}
+
+THEME_BASKETS = {
+    "AI": ["NVDA", "AMD", "AVGO", "TSM"],
+    "Industrials": ["CAT", "DE", "URI"],
+    "Financials": ["JPM", "GS", "MS"],
+    "Energy": ["XOM", "CVX", "SLB"],
+}
+
+BENCHMARK = "SPY"
+
+# ---------------------------------------------------------------------------
+# LOOKBACK WINDOWS (trading days)
+# ---------------------------------------------------------------------------
+
+RS_WINDOWS = {"5d": 5, "20d": 20, "60d": 60}
+RRG_TAIL_LENGTH = 10          # number of trailing points to show in RRG
+RRG_RS_WINDOW = 20             # window for RRG relative strength
+RRG_MOMENTUM_WINDOW = 5         # window for RRG momentum (rate of change of RS)
+HISTORY_DAYS = 260              # how many calendar days of history to pull (covers 200DMA)
+
+# ---------------------------------------------------------------------------
+# TACTICAL ALLOCATION MODEL -- ADJUSTABLE WEIGHTS
+# ---------------------------------------------------------------------------
+# These four sub-scores are each computed on a 0-100 scale per sector,
+# then combined using the weights below (must sum to 1.0).
+#
+#   relative_strength : blended 5d/20d/60d RS vs SPY, percentile-ranked
+#   breadth           : proxy using % of basket constituents above 50DMA
+#   macro_tailwind    : qualitative regime alignment (credit, dollar, bonds)
+#   momentum          : short-term acceleration (5d RS slope)
+
+ALLOCATION_WEIGHTS = {
+    "relative_strength": 0.40,
+    "breadth": 0.25,
+    "macro_tailwind": 0.20,
+    "momentum": 0.15,
+}
+
+# Sanity check helper -- call this in scripts that import the config
+def validate_weights():
+    total = sum(ALLOCATION_WEIGHTS.values())
+    if abs(total - 1.0) > 1e-6:
+        raise ValueError(
+            f"ALLOCATION_WEIGHTS must sum to 1.0, currently sums to {total}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# CASH ALLOCATION
+# ---------------------------------------------------------------------------
+# Minimum cash weight always held back, regardless of regime score.
+MIN_CASH_WEIGHT = 0.10
+
+# Maximum weight any single sector can receive in the suggested allocation.
+MAX_SECTOR_WEIGHT = 0.35
+
+# Number of top-ranked sectors to actually allocate to (the rest get 0%,
+# freeing up that weight to cash / top sectors).
+TOP_N_SECTORS = 4

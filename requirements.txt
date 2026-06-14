@@ -1,0 +1,107 @@
+"""
+Market breadth calculations.
+
+True S&P 500 breadth (% of all 500 constituents above their 20/50/200 DMA,
+full advance/decline line, NYSE new highs/lows) requires a paid data feed
+-- yfinance/free sources don't provide it directly.
+
+This module computes a REPRESENTATIVE PROXY using a basket of liquid,
+large/mid-cap names spanning all 11 sectors. It is directionally useful
+(it will catch broad expansions/contractions) but will not exactly match
+official NYSE breadth figures. If you have access to a breadth data feed
+(e.g. via a paid API), swap BREADTH_UNIVERSE for the real constituent list
+and this module's output will improve automatically -- no other changes
+needed.
+"""
+
+import pandas as pd
+import yfinance as yf
+
+# A ~60-name proxy basket spanning sectors, large caps with long history.
+BREADTH_UNIVERSE = [
+    # Technology
+    "AAPL", "MSFT", "NVDA", "AVGO", "ORCL", "CRM", "ADBE", "AMD", "CSCO", "QCOM",
+    # Financials
+    "JPM", "BAC", "WFC", "GS", "MS", "BRK-B", "BLK", "SCHW",
+    # Healthcare
+    "UNH", "LLY", "JNJ", "ABBV", "MRK", "PFE", "TMO", "ABT",
+    # Consumer Discretionary
+    "AMZN", "TSLA", "HD", "MCD", "NKE", "LOW",
+    # Communication Services
+    "GOOGL", "META", "NFLX", "DIS", "T", "VZ",
+    # Industrials
+    "CAT", "DE", "HON", "UPS", "RTX", "BA",
+    # Energy
+    "XOM", "CVX", "COP", "SLB",
+    # Consumer Staples
+    "PG", "KO", "PEP", "WMT", "COST",
+    # Utilities
+    "NEE", "DUK", "SO",
+    # Real Estate
+    "PLD", "AMT", "EQIX",
+    # Materials
+    "LIN", "FCX",
+]
+
+
+def fetch_breadth_history(period_days: int = 260) -> pd.DataFrame:
+    """Fetch close prices for the breadth proxy universe."""
+    raw = yf.download(
+        BREADTH_UNIVERSE,
+        period=f"{period_days}d",
+        interval="1d",
+        group_by="ticker",
+        auto_adjust=True,
+        progress=False,
+        threads=True,
+    )
+    closes = {}
+    for ticker in BREADTH_UNIVERSE:
+        try:
+            closes[ticker] = raw[ticker]["Close"]
+        except KeyError:
+            closes[ticker] = pd.Series(dtype=float)
+    df = pd.DataFrame(closes).dropna(how="all")
+    return df
+
+
+def compute_breadth_metrics(breadth_df: pd.DataFrame) -> dict:
+    """
+    Compute % above 20/50/200 DMA, a simple advance/decline line for the
+    proxy basket, and new-high/new-low counts (52-week, within available history).
+    """
+    results = {}
+
+    for window, label in [(20, "pct_above_20dma"), (50, "pct_above_50dma"), (200, "pct_above_200dma")]:
+        dma = breadth_df.rolling(window).mean()
+        latest_price = breadth_df.iloc[-1]
+        latest_dma = dma.iloc[-1]
+        valid = latest_dma.dropna().index
+        if len(valid) == 0:
+            results[label] = None
+            continue
+        above = (latest_price[valid] > latest_dma[valid]).sum()
+        results[label] = round(100 * above / len(valid), 1)
+
+    # Simple A/D line over the last 10 sessions (net advancers per day, cumulative)
+    daily_changes = breadth_df.diff()
+    last_10 = daily_changes.tail(10)
+    ad_daily_net = (last_10 > 0).sum(axis=1) - (last_10 < 0).sum(axis=1)
+    ad_line = ad_daily_net.cumsum()
+    results["ad_line"] = ad_line.tolist()
+    results["ad_line_dates"] = [d.strftime("%Y-%m-%d") for d in ad_line.index]
+
+    # New 52-week highs / lows within available history (proxy basket)
+    lookback = min(len(breadth_df), 252)
+    window_df = breadth_df.tail(lookback)
+    rolling_max = window_df.rolling(lookback, min_periods=20).max().iloc[-1]
+    rolling_min = window_df.rolling(lookback, min_periods=20).min().iloc[-1]
+    latest = breadth_df.iloc[-1]
+
+    new_highs = int((latest >= rolling_max).sum())
+    new_lows = int((latest <= rolling_min).sum())
+    results["new_highs"] = new_highs
+    results["new_lows"] = new_lows
+    results["breadth_universe_size"] = breadth_df.shape[1]
+
+    return results
